@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live logging demo</title>
+  <style>
+    body {
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      font: 16px system-ui;
+      background: #f5f6f8;
+      color: #20242a
+    }
+
+    button {
+      padding: .65rem 1rem;
+      cursor: pointer
+    }
+
+    input {
+      width: 4rem;
+      padding: .55rem
+    }
+
+    pre {
+      min-height: 20rem;
+      padding: 1rem;
+      overflow: auto;
+      background: #18202a;
+      color: #d6f5dc;
+      border-radius: 6px;
+      white-space: pre-wrap
+    }
+
+    .json-key {
+      color: #8ab4f8
+    }
+
+    .json-string {
+      color: #a8d8a8
+    }
+
+    .json-number {
+      color: #f8c471
+    }
+
+    .json-boolean {
+      color: #e6a8df
+    }
+
+    .json-null {
+      color: #aeb8c4
+    }
+
+    .muted {
+      color: #667085
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Live logging</h1>
+  <p>Start a request and watch the same run's logs arrive from Redis.</p>
+  <label>Steps <input id="steps" type="number" min="1" max="20" value="5"></label>
+  <button id="start">Do something</button>
+  <p id="status" class="muted">Idle</p>
+  <pre id="output"></pre>
+  <script>
+    const output = document.querySelector('#output'), status = document.querySelector('#status');
+    const escapeHtml = value => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+    const colorizeJson = value => escapeHtml(JSON.stringify(value, null, 2)).replace(
+      /(&quot;.*?&quot;)(\s*:)|(&quot;.*?&quot;)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|(true|false)\b|(null)\b/g,
+      (match, key, colon, string, number, boolean, nil) => {
+        if (key) return `<span class="json-key">${key}</span>${colon}`;
+        if (string) return `<span class="json-string">${string}</span>`;
+        if (number) return `<span class="json-number">${number}</span>`;
+        if (boolean) return `<span class="json-boolean">${boolean}</span>`;
+        return `<span class="json-null">${nil}</span>`;
+      }
+    );
+    const print = logs => output.innerHTML = logs.map(colorizeJson).join('\n\n');
+    document.querySelector('#start').onclick = async () => {
+      output.textContent = ''; status.textContent = 'Request running…';
+      const response = await fetch('/do-something', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ steps: +document.querySelector('#steps').value }) });
+      const data = await response.json();
+      status.textContent = `Run ${data.run_id} — reading Redis…`;
+      const poll = async () => {
+        const logs = await (await fetch(`/logs/${data.run_id}`)).json(); print(logs.logs);
+        if (logs.logs.some(log => log.event === 'request_completed')) status.textContent = `Run ${data.run_id} complete`;
+        else setTimeout(poll, 250);
+      }; poll();
+    };
+  </script>
+</body>
+
+</html>
